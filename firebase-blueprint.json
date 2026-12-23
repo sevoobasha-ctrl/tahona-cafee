@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted Super Admin registry entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "role": { "type": "string", "enum": ["super_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "ManagerAccount": {
+      "title": "ManagerAccount",
+      "description": "Admin-managed cafe account with profile PII, status, branch, and granular permissions.",
+      "type": "object",
+      "properties": {
+        "accountId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "jobTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["super_admin", "manager"] },
+        "status": { "type": "string", "enum": ["new", "pending", "verified", "suspended", "cancelled"] },
+        "templateId": { "type": "string", "maxLength": 64 },
+        "permissions": { "type": "object" },
+        "maxDevices": { "type": "number" },
+        "allowedDeviceIds": { "type": "array" },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "inviteCode": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "accountId",
+        "displayName",
+        "username",
+        "email",
+        "branch",
+        "jobTitle",
+        "role",
+        "status",
+        "permissions",
+        "maxDevices",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ManagerAccess": {
+      "title": "ManagerAccess",
+      "description": "Fast non-PII RBAC lookup document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["manager"] },
+        "status": { "type": "string", "enum": ["new", "pending", "verified", "suspended", "cancelled"] },
+        "branch": { "type": "string", "maxLength": 120 },
+        "permissions": { "type": "object" },
+        "maxDevices": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "accountId", "role", "status", "branch", "permissions", "maxDevices", "updatedAt"]
+    },
+    "PermissionTemplate": {
+      "title": "PermissionTemplate",
+      "description": "Reusable role permission templates created and maintained by Super Admin.",
+      "type": "object",
+      "properties": {
+        "templateId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "permissions": { "type": "object" },
+        "isSystem": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["templateId", "name", "permissions", "isSystem", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "DeviceRecord": {
+      "title": "DeviceRecord",
+      "description": "Registered mobile/tablet/desktop device linked to a user account.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "deviceName": { "type": "string", "maxLength": 120 },
+        "deviceType": { "type": "string", "enum": ["mobile", "tablet", "desktop"] },
+        "appVersion": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "blocked", "revoked"] },
+        "lastOnlineAt": { "type": "string", "maxLength": 64 },
+        "lastSyncAt": { "type": "string", "maxLength": 64 },
+        "pendingCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "deviceId",
+        "accountId",
+        "linkedUid",
+        "userName",
+        "deviceName",
+        "deviceType",
+        "appVersion",
+        "status",
+        "pendingCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncOperation": {
+      "title": "SyncOperation",
+      "description": "Idempotent offline-first operation synced from a manager device to the central database.",
+      "type": "object",
+      "properties": {
+        "opId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "branch": { "type": "string", "maxLength": 120 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "opType": {
+          "type": "string",
+          "enum": [
+            "outlet_invoice",
+            "purchase",
+            "transfer",
+            "issue",
+            "waste",
+            "stocktake_morning",
+            "stocktake_evening",
+            "sale",
+            "item_upsert",
+            "item_delete",
+            "recipe_upsert",
+            "shift_open",
+            "shift_close"
+          ]
+        },
+        "itemName": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 40 },
+        "payload": { "type": "object" },
+        "revision": { "type": "number" },
+        "occurredAt": { "type": "string", "maxLength": 64 },
+        "recordedAt": { "type": "string", "maxLength": 64 },
+        "syncedAt": { "type": "string", "format": "date-time" },
+        "syncStatus": { "type": "string", "enum": ["synced", "conflict", "approved", "rejected"] },
+        "conflictReason": { "type": "string", "maxLength": 400 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "editHistory": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "opId",
+        "idempotencyKey",
+        "accountId",
+        "actorUid",
+        "actorName",
+        "branch",
+        "deviceId",
+        "opType",
+        "summary",
+        "payload",
+        "revision",
+        "occurredAt",
+        "recordedAt",
+        "syncedAt",
+        "syncStatus",
+        "updatedAt"
+      ]
+    },
+    "CentralSnapshot": {
+      "title": "CentralSnapshot",
+      "description": "Latest merged branch inventory catalog and settings published by Super Admin.",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "version": { "type": "number" },
+        "snapshotData": { "type": "object" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["branchId", "version", "snapshotData", "updatedByUid", "updatedByName", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin-only audit trail recording all account, permission, and data events.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "oldValue": { "type": "string", "maxLength": 2000 },
+        "newValue": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorUid", "actorName", "action", "targetType", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted Super Admin accounts."
+    },
+    "/managerAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/ManagerAccount" },
+      "description": "Manager account profiles with PII isolated to owner or Super Admin."
+    },
+    "/managerAccess/{uid}": {
+      "schema": { "$ref": "#/entities/ManagerAccess" },
+      "description": "Non-PII RBAC lookup document used directly by Firestore security rules."
+    },
+    "/permissionTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/PermissionTemplate" },
+      "description": "Reusable role templates maintained by Super Admin."
+    },
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceRecord" },
+      "description": "Registered user devices and sync heartbeats."
+    },
+    "/syncOperations/{opId}": {
+      "schema": { "$ref": "#/entities/SyncOperation" },
+      "description": "Idempotent offline-first operations synced to the central database."
+    },
+    "/centralSnapshots/{branchId}": {
+      "schema": { "$ref": "#/entities/CentralSnapshot" },
+      "description": "Latest merged branch state published by Super Admin."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin-only audit log."
+    }
+  }
+}

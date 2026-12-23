@@ -1,0 +1,6 @@
+{
+  "name": "جرد الكافية — Cafe Inventory System",
+  "description": "نظام احترافي لإدارة مخزون الكافيهات، حركة الخامات، الوصفات والاستهلاك، الجرد الفعلي، وتسليم واستلام الشيفتات مع تصدير واستيراد Excel وتقارير PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

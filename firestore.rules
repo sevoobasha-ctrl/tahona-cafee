@@ -1,0 +1,447 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Hardened Global Helpers
+    // ------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'sevoobasha@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function accessPath(uid) {
+      return /databases/$(database)/documents/managerAccess/$(uid);
+    }
+
+    function isActiveManager() {
+      return isEmailVerified() &&
+        exists(accessPath(request.auth.uid)) &&
+        get(accessPath(request.auth.uid)).data.status == 'verified';
+    }
+
+    function managerPerms() {
+      return get(accessPath(request.auth.uid)).data.permissions;
+    }
+
+    function hasWritePerm(key) {
+      return isActiveManager() &&
+        (key in managerPerms()) &&
+        (
+          managerPerms()[key] == 'allowed' ||
+          managerPerms()[key] == 'create' ||
+          managerPerms()[key] == 'edit' ||
+          managerPerms()[key] == 'approve'
+        );
+    }
+
+    function canSubmitOp(opType) {
+      return (opType == 'outlet_invoice' && hasWritePerm('outlet_invoices_create')) ||
+        (opType == 'purchase' && hasWritePerm('purchases_create')) ||
+        (opType == 'transfer' && hasWritePerm('transfers_create')) ||
+        (opType == 'issue' && hasWritePerm('transfers_create')) ||
+        (opType == 'waste' && hasWritePerm('waste_create')) ||
+        (opType == 'stocktake_morning' && hasWritePerm('stocktake_morning')) ||
+        (opType == 'stocktake_evening' && hasWritePerm('stocktake_evening')) ||
+        (opType == 'sale' && hasWritePerm('sales_create')) ||
+        (opType == 'item_upsert' && (hasWritePerm('items_add') || hasWritePerm('items_edit'))) ||
+        (opType == 'item_delete' && hasWritePerm('items_delete')) ||
+        (opType == 'recipe_upsert' && hasWritePerm('items_edit')) ||
+        (opType == 'shift_open' && hasWritePerm('shifts_edit')) ||
+        (opType == 'shift_close' && hasWritePerm('shift_close'));
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (called on create AND update)
+    // ------------------------------------------------------------------
+    function isValidManagerAccount(data) {
+      return data.keys().hasAll([
+          'accountId', 'displayName', 'username', 'email', 'branch',
+          'jobTitle', 'role', 'status', 'permissions', 'maxDevices',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'accountId', 'displayName', 'username', 'email', 'phone',
+          'branch', 'jobTitle', 'role', 'status', 'templateId',
+          'permissions', 'maxDevices', 'allowedDeviceIds', 'linkedUid',
+          'inviteCode', 'notes', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.accountId) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 60 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 120 &&
+        data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 80 &&
+        (data.role == 'super_admin' || data.role == 'manager') &&
+        data.status in ['new', 'pending', 'verified', 'suspended', 'cancelled'] &&
+        (!('templateId' in data) || (data.templateId is string && data.templateId.size() <= 64)) &&
+        data.permissions is map && data.permissions.size() <= 64 &&
+        data.maxDevices is number && data.maxDevices >= 1 && data.maxDevices <= 20 &&
+        (!('allowedDeviceIds' in data) || (
+          data.allowedDeviceIds is list &&
+          data.allowedDeviceIds.size() <= 20 &&
+          (data.allowedDeviceIds.size() == 0 || data.allowedDeviceIds[0] is string)
+        )) &&
+        (!('linkedUid' in data) || (data.linkedUid is string && data.linkedUid.size() <= 128)) &&
+        (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 64)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidManagerAccess(data) {
+      return data.keys().hasAll([
+          'uid', 'accountId', 'role', 'status', 'branch', 'permissions', 'maxDevices', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'accountId', 'role', 'status', 'branch', 'permissions', 'maxDevices', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidId(data.accountId) &&
+        data.role == 'manager' &&
+        data.status in ['new', 'pending', 'verified', 'suspended', 'cancelled'] &&
+        data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 120 &&
+        data.permissions is map && data.permissions.size() <= 64 &&
+        data.maxDevices is number && data.maxDevices >= 1 && data.maxDevices <= 20 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTemplate(data) {
+      return data.keys().hasAll([
+          'templateId', 'name', 'permissions', 'isSystem', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'templateId', 'name', 'description', 'permissions', 'isSystem', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.templateId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        data.permissions is map && data.permissions.size() <= 64 &&
+        data.isSystem is bool &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDevice(data) {
+      return data.keys().hasAll([
+          'deviceId', 'accountId', 'linkedUid', 'userName', 'deviceName',
+          'deviceType', 'appVersion', 'status', 'pendingCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'deviceId', 'accountId', 'linkedUid', 'userName', 'deviceName',
+          'deviceType', 'appVersion', 'status', 'lastOnlineAt', 'lastSyncAt',
+          'pendingCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.deviceId) &&
+        data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 128 &&
+        data.linkedUid is string && data.linkedUid.size() >= 1 && data.linkedUid.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+        data.deviceType in ['mobile', 'tablet', 'desktop'] &&
+        data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
+        data.status in ['active', 'blocked', 'revoked'] &&
+        (!('lastOnlineAt' in data) || (data.lastOnlineAt is string && data.lastOnlineAt.size() <= 64)) &&
+        (!('lastSyncAt' in data) || (data.lastSyncAt is string && data.lastSyncAt.size() <= 64)) &&
+        data.pendingCount is number && data.pendingCount >= 0 && data.pendingCount <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncOp(data) {
+      return data.keys().hasAll([
+          'opId', 'idempotencyKey', 'accountId', 'actorUid', 'actorName',
+          'branch', 'deviceId', 'opType', 'summary', 'payload', 'revision',
+          'occurredAt', 'recordedAt', 'syncedAt', 'syncStatus', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'opId', 'idempotencyKey', 'accountId', 'actorUid', 'actorName',
+          'branch', 'deviceId', 'opType', 'itemName', 'summary', 'quantity',
+          'unit', 'payload', 'revision', 'occurredAt', 'recordedAt', 'syncedAt',
+          'syncStatus', 'conflictReason', 'reviewedBy', 'reviewedAt',
+          'editHistory', 'updatedAt'
+        ]) &&
+        isValidId(data.opId) &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 128 &&
+        data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 128 &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 120 &&
+        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
+        data.opType in [
+          'outlet_invoice', 'purchase', 'transfer', 'issue', 'waste',
+          'stocktake_morning', 'stocktake_evening', 'sale',
+          'item_upsert', 'item_delete', 'recipe_upsert', 'shift_open', 'shift_close'
+        ] &&
+        (!('itemName' in data) || (data.itemName is string && data.itemName.size() <= 200)) &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        (!('quantity' in data) || data.quantity is number) &&
+        (!('unit' in data) || (data.unit is string && data.unit.size() <= 40)) &&
+        data.payload is map && data.payload.size() <= 60 &&
+        data.revision is number && data.revision >= 1 && data.revision <= 10000 &&
+        data.occurredAt is string && data.occurredAt.size() <= 64 &&
+        data.recordedAt is string && data.recordedAt.size() <= 64 &&
+        data.syncedAt is timestamp &&
+        data.syncStatus in ['synced', 'conflict', 'approved', 'rejected'] &&
+        (!('conflictReason' in data) || (data.conflictReason is string && data.conflictReason.size() <= 400)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        (!('reviewedAt' in data) || (data.reviewedAt is string && data.reviewedAt.size() <= 64)) &&
+        (!('editHistory' in data) || (
+          data.editHistory is list &&
+          data.editHistory.size() <= 20 &&
+          (data.editHistory.size() == 0 || data.editHistory[0] is map)
+        )) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCentralSnapshot(data) {
+      return data.keys().hasAll([
+          'branchId', 'version', 'snapshotData', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'branchId', 'version', 'snapshotData', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]) &&
+        isValidId(data.branchId) &&
+        data.version is number && data.version >= 1 &&
+        data.snapshotData is map && data.snapshotData.size() <= 30 &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'logId', 'actorUid', 'actorName', 'action', 'targetType', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'logId', 'actorUid', 'actorName', 'action', 'targetType',
+          'targetId', 'summary', 'oldValue', 'newValue', 'createdAt'
+        ]) &&
+        isValidId(data.logId) &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 60 &&
+        (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        (!('oldValue' in data) || (data.oldValue is string && data.oldValue.size() <= 2000)) &&
+        (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 2000)) &&
+        data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow write: if false;
+    }
+
+    match /managerAccounts/{accountId} {
+      allow get: if isValidId(accountId) && (
+        isSuperAdmin() ||
+        (isEmailVerified() && (
+          existing().linkedUid == request.auth.uid ||
+          existing().email == request.auth.token.email
+        ))
+      );
+      allow list: if isSuperAdmin() || (
+        isEmailVerified() && (
+          resource.data.linkedUid == request.auth.uid ||
+          resource.data.email == request.auth.token.email
+        )
+      );
+      allow create: if isSuperAdmin() &&
+        isValidId(accountId) &&
+        isValidManagerAccount(incoming()) &&
+        incoming().accountId == accountId &&
+        (incoming().role == 'manager' || isBootstrappedAdmin()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(accountId) && isValidManagerAccount(incoming()) && (
+        (isSuperAdmin() &&
+          incoming().accountId == existing().accountId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time) ||
+        (isEmailVerified() &&
+          existing().email == request.auth.token.email &&
+          (!('linkedUid' in existing()) || existing().linkedUid == '') &&
+          incoming().linkedUid == request.auth.uid &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().permissions == existing().permissions &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']))
+      );
+      allow delete: if false;
+    }
+
+    match /managerAccess/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSuperAdmin() &&
+        isValidId(uid) &&
+        isValidManagerAccess(incoming()) &&
+        incoming().uid == uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin() &&
+        isValidId(uid) &&
+        isValidManagerAccess(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    match /permissionTemplates/{templateId} {
+      allow get: if isValidId(templateId) && (isSuperAdmin() || isActiveManager());
+      allow list: if isSuperAdmin() || isActiveManager();
+      allow create: if isSuperAdmin() &&
+        isValidId(templateId) &&
+        isValidTemplate(incoming()) &&
+        incoming().templateId == templateId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin() &&
+        isValidId(templateId) &&
+        isValidTemplate(incoming()) &&
+        incoming().templateId == existing().templateId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(templateId) && existing().isSystem == false;
+    }
+
+    match /devices/{deviceId} {
+      allow get: if isValidId(deviceId) && (
+        isSuperAdmin() ||
+        (isEmailVerified() && (resource == null || resource.data.linkedUid == request.auth.uid))
+      );
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.linkedUid == request.auth.uid);
+      allow create: if isEmailVerified() &&
+        isValidId(deviceId) &&
+        isValidDevice(incoming()) &&
+        incoming().deviceId == deviceId &&
+        incoming().linkedUid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(deviceId) && isValidDevice(incoming()) && (
+        (isSuperAdmin() &&
+          incoming().deviceId == existing().deviceId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time) ||
+        (isEmailVerified() &&
+          existing().linkedUid == request.auth.uid &&
+          existing().status == 'active' &&
+          incoming().status == existing().status &&
+          incoming().linkedUid == existing().linkedUid &&
+          incoming().accountId == existing().accountId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastOnlineAt', 'lastSyncAt', 'pendingCount', 'appVersion', 'updatedAt']))
+      );
+      allow delete: if isSuperAdmin() && isValidId(deviceId);
+    }
+
+    match /syncOperations/{opId} {
+      allow get: if isValidId(opId) && (
+        isSuperAdmin() ||
+        (isEmailVerified() && (resource == null || resource.data.actorUid == request.auth.uid))
+      );
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.actorUid == request.auth.uid);
+      allow create: if isEmailVerified() &&
+        isValidId(opId) &&
+        isValidSyncOp(incoming()) &&
+        incoming().opId == opId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().syncedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (canSubmitOp(incoming().opType) && (incoming().syncStatus == 'synced' || incoming().syncStatus == 'conflict'))
+        );
+      allow update: if isSuperAdmin() &&
+        isValidId(opId) &&
+        isValidSyncOp(incoming()) &&
+        incoming().opId == existing().opId &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().actorUid == existing().actorUid &&
+        incoming().syncedAt == existing().syncedAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'syncStatus', 'conflictReason', 'reviewedBy', 'reviewedAt', 'editHistory', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /centralSnapshots/{branchId} {
+      allow get: if isValidId(branchId) && (isSuperAdmin() || isActiveManager());
+      allow list: if isSuperAdmin() || isActiveManager();
+      allow create, update: if isSuperAdmin() &&
+        isValidId(branchId) &&
+        isValidCentralSnapshot(incoming()) &&
+        incoming().branchId == branchId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isEmailVerified() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().logId == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (isSuperAdmin() || isActiveManager());
+      allow update, delete: if false;
+    }
+  }
+}
